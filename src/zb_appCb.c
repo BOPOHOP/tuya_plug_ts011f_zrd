@@ -209,7 +209,7 @@ void zb_bdbCommissioningCb(uint8_t status, void *arg)
         {
             uint16_t jitter = 0;
             do {
-                jitter = zb_random() % 0x2710;
+                jitter = zb_random() % 5000; // % 0x2710; // BAG
             } while (jitter < 5000);
 
             if (steerTimerEvt) {
@@ -230,6 +230,13 @@ void zb_bdbCommissioningCb(uint8_t status, void *arg)
         break;
     case BDB_COMMISSION_STA_REJOIN_FAILURE:
         zb_rejoinReq(zb_apsChannelMaskGet(), g_bdbAttrs.scanDuration);
+	if ( ((relay_settings.status_onoff[0] == RELAY_OFF && relay_settings.startUpOnOff[0] == ZCL_START_UP_ONOFF_SET_ONOFF_TO_OFF)
+		|| (relay_settings.status_onoff[0] == RELAY_ON && relay_settings.startUpOnOff[0] == ZCL_START_UP_ONOFF_SET_ONOFF_TO_ON)
+		|| ( relay_settings.status_onoff[0] == ZCL_START_UP_ONOFF_SET_ONOFF_TO_PREVIOUS)
+		) && ((zb_random() % 10) == 5)
+			) {
+		start_reboot();	// bag reboot when rejoin failed
+	}
         break;
     case BDB_COMMISSION_STA_FORMATION_DONE:
 #ifndef ZBHCI_EN
