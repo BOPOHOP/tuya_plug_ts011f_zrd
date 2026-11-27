@@ -48,6 +48,9 @@ ev_timer_event_t *reportAttrTimerEvt = NULL;
 /**********************************************************************
  * FUNCTIONS
  */
+void reportAttrTimerStart(void);
+void reportAttrTimerStop(void);
+
 
 
 /*********************************************************************

@@ -31,7 +31,10 @@ DEVICE_TYPE = -DEND_DEVICE=1
 MCU_TYPE = -DMCU_CORE_8258=1
 BOOT_FLAG = -DMCU_CORE_8258 -DMCU_STARTUP_8258
 
-SDK_PATH := ./tl_zigbee_sdk
+# SDK_PATH := ./tl_zigbee_sdk
+# SDK_PATH := ./SDK_z
+SDK_PATH := ./SDK
+
 SRC_PATH := ./src
 OUT_PATH := ./out
 BIN_PATH := ./bin
@@ -39,7 +42,8 @@ MAKE_INCLUDES := ./make
 TOOLS_PATH := ./tools
 VERSION_RELEASE := V$(shell awk -F " " '/APP_RELEASE/ {gsub("0x",""); printf "%.1f", $$3/10.0; exit}' $(SRC_PATH)/include/version_cfg.h)
 VERSION_BUILD := $(shell awk -F " " '/APP_BUILD/ {gsub("0x",""); printf "%02d", $$3; exit}' ./src/include/version_cfg.h)
-ZCL_VERSION_FILE := $(shell git log -1 --format=%cd --date=format:%Y%m%d -- src |  sed -e "'s/./\'&\',/g'" -e "'s/.$$//'")
+# ZCL_VERSION_FILE := $(shell git log -1 --format=%cd --date=format:%Y%m%d -- src |  sed -e "'s/./\'&\',/g'" -e "'s/.$$//'")
+ZCL_VERSION_FILE := $(shell git log -1 --format=%cd --date=format:%Y%m%d -- src |  sed -e "s/./\'&\',/g" -e "s/.$$//")
 
 
 TL_CHECK = $(TOOLS_PATH)/tl_check_fw.py
