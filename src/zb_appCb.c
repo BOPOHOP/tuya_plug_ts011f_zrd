@@ -145,7 +145,7 @@ void zb_bdbInitCb(uint8_t status, uint8_t joinedNetwork)
             if (steerTimerEvt) {
                 TL_ZB_TIMER_CANCEL(&steerTimerEvt);
             }
-            steerTimerEvt = TL_ZB_TIMER_SCHEDULE(app_bdbNetworkSteerStart, NULL, jitter);
+            steerTimerEvt = TL_ZB_TIMER_SCHEDULE(app_bdbNetworkSteerStart, NULL, jitter + 1500); // BAG, min 1.5sec
 #endif
         }
     } else {
@@ -209,13 +209,14 @@ void zb_bdbCommissioningCb(uint8_t status, void *arg)
         {
             uint16_t jitter = 0;
             do {
-                jitter = zb_random() % 5000; // % 0x2710; // BAG
-            } while (jitter < 5000);
+                // jitter = zb_random() % 5000; // % 0x2710; // BAG
+                jitter = zb_random() % 0x7fff; // % 0x2710; // BAG
+            } while (jitter < 1000);
 
             if (steerTimerEvt) {
                 TL_ZB_TIMER_CANCEL(&steerTimerEvt);
             }
-            steerTimerEvt = TL_ZB_TIMER_SCHEDULE(app_bdbNetworkSteerStart, NULL, jitter);
+            steerTimerEvt = TL_ZB_TIMER_SCHEDULE(app_bdbNetworkSteerStart, NULL, jitter + 1500); // +1.5sec BAG
         }
         break;
     case BDB_COMMISSION_STA_FORMATION_FAILURE:
