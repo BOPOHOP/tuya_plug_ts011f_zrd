@@ -115,7 +115,7 @@ static void send_uart_commandCb(void *args) {
 static void energy_saveCb(void *args) {
 
 //    light_blink_start(1, 250, 250);
-
+    if(0) { // BAG -- now save energy
     if (default_energy_cons) {
         energy_cons.crc = checksum((uint8_t*)&(energy_cons), sizeof(energy_cons_t));
         flash_erase(energy_cons.flash_addr_start);
@@ -141,6 +141,7 @@ static void energy_saveCb(void *args) {
         printf("Save energy_cons to flash address - 0x%x, top: %d\r\n", energy_cons.flash_addr_start, energy_cons.top);
 //        printf("id: 0x%04x, crc1: 0x%x, crc2: 0x%x\r\n", energy_cons.id, checksum((uint8_t*)&energy_cons, sizeof(energy_cons_t)), energy_cons.crc);
 #endif /* UART_PRINTF_MODE */
+    }
 
     }
 
