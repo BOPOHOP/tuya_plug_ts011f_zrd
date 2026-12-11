@@ -115,7 +115,7 @@ static void send_uart_commandCb(void *args) {
 static void energy_saveCb(void *args) {
 
 //    light_blink_start(1, 250, 250);
-    if(0) { // BAG -- now save energy
+    // if(1) { // BAG -- normal save energy
     if (default_energy_cons) {
         energy_cons.crc = checksum((uint8_t*)&(energy_cons), sizeof(energy_cons_t));
         flash_erase(energy_cons.flash_addr_start);
@@ -143,7 +143,7 @@ static void energy_saveCb(void *args) {
 #endif /* UART_PRINTF_MODE */
     }
 
-    }
+    // }
 
     new_energy_save = false;
 }
