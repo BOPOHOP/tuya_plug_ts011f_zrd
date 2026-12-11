@@ -80,7 +80,10 @@ extern "C" {
 #define USB_PRINTF_MODE                 OFF
 
 /* PM */
-#define PM_ENABLE                       OFF
+#define PM_ENABLE                       0
+
+/* BAG, radio always on */
+#define RF_RX_ALWAYS_ON                 1
 
 /* PA */
 #define PA_ENABLE                       OFF

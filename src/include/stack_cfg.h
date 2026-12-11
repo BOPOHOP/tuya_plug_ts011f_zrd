@@ -101,7 +101,7 @@
 	#endif
 
 	#ifndef ZB_MAC_RX_ON_WHEN_IDLE
-		#define ZB_MAC_RX_ON_WHEN_IDLE			  0//set 0 or 1
+		#define ZB_MAC_RX_ON_WHEN_IDLE			  1//set 0 or 1
 	#endif
 #endif
 
