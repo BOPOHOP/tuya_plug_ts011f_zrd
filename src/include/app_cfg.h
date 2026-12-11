@@ -45,7 +45,8 @@ extern "C" {
 #define REPORTING_MIN       60              /* 1 min            */
 #define REPORTING_MAX       300             /* 5 min            */
 
-#define MY_RF_POWER_INDEX   RF_POWER_INDEX_P10p46dBm
+// #define MY_RF_POWER_INDEX   RF_POWER_INDEX_P10p46dBm
+#define MY_RF_POWER_INDEX   RF_POWER_P0p04dBm
 
 
 /**********************************************************************
