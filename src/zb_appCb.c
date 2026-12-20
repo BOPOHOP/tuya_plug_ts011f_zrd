@@ -229,6 +229,9 @@ void zb_bdbCommissioningCb(uint8_t status, void *arg)
         break;
     case BDB_COMMISSION_STA_NOT_PERMITTED:
         break;
+    case BDB_COMMISSION_STA_PARENT_LOST: // BAG
+    	zb_rejoinReq(zb_apsChannelMaskGet(), g_bdbAttrs.scanDuration);
+	break;
     case BDB_COMMISSION_STA_REJOIN_FAILURE:
         zb_rejoinReq(zb_apsChannelMaskGet(), g_bdbAttrs.scanDuration);
 	if ( ((relay_settings.status_onoff[0] == RELAY_OFF && relay_settings.startUpOnOff[0] == ZCL_START_UP_ONOFF_SET_ONOFF_TO_OFF)
