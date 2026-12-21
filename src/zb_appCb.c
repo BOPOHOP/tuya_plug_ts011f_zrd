@@ -32,8 +32,7 @@
  * LOCAL CONSTANTS
  */
 #define DEBUG_HEART     0
-#define NWK_WATCHDOG_PROBE_INTERVAL_MS    (60 * 1000)
-#define NWK_WATCHDOG_PROBE_TIMEOUT_MS     (10 * 1000)
+#define NWK_WATCHDOG_POLL_INTERVAL_MS     (60 * 1000)
 #define NWK_WATCHDOG_REJOIN_FAILURES      3
 #define NWK_WATCHDOG_RESET_FAILURES      6
 
@@ -74,24 +73,19 @@ u32 heartInterval = 0;
 ev_timer_event_t *heartTimerEvt = NULL;
 #endif
 ev_timer_event_t *steerTimerEvt = NULL;
-static ev_timer_event_t *nwkWatchdogProbeEvt = NULL;
-static ev_timer_event_t *nwkWatchdogTimeoutEvt = NULL;
+static ev_timer_event_t *nwkWatchdogPollEvt = NULL;
 static u8 nwkWatchdogFailures = 0;
-static u8 nwkWatchdogSeqNum = 0;
-static bool nwkWatchdogProbePending = false;
 static bool nwkWatchdogRejoinRequested = false;
 
-static s32 nwkWatchdogProbeCb(void *arg);
-static s32 nwkWatchdogTimeoutCb(void *arg);
-static void nwkWatchdogResponseCb(void *arg);
+static s32 nwkWatchdogPollCb(void *arg);
 
 static void nwkWatchdogStart(void)
 {
-    if (!nwkWatchdogProbeEvt) {
-        nwkWatchdogProbeEvt = TL_ZB_TIMER_SCHEDULE(
-                nwkWatchdogProbeCb, NULL, NWK_WATCHDOG_PROBE_INTERVAL_MS);
+    if (!nwkWatchdogPollEvt) {
+        nwkWatchdogPollEvt = TL_ZB_TIMER_SCHEDULE(
+                nwkWatchdogPollCb, NULL, NWK_WATCHDOG_POLL_INTERVAL_MS);
 #if UART_PRINTF_MODE
-        if (!nwkWatchdogProbeEvt) {
+        if (!nwkWatchdogPollEvt) {
             printf("Zigbee watchdog timer could not be scheduled\r\n");
         }
 #endif
@@ -102,14 +96,26 @@ static void nwkWatchdogMarkHealthy(void)
 {
     nwkWatchdogFailures = 0;
     nwkWatchdogRejoinRequested = false;
-    nwkWatchdogProbePending = false;
-
-    if (nwkWatchdogTimeoutEvt) {
-        TL_ZB_TIMER_CANCEL(&nwkWatchdogTimeoutEvt);
-    }
 }
 
-static void nwkWatchdogRecordFailure(void)
+static void nwkWatchdogRequestRejoin(bool force)
+{
+    if (!force && nwkWatchdogRejoinRequested) {
+        return;
+    }
+
+    nwkWatchdogRejoinRequested = true;
+    u8 status = zb_rejoinReq(zb_apsChannelMaskGet(), g_bdbAttrs.scanDuration);
+#if UART_PRINTF_MODE
+    if (status != ZDO_SUCCESS) {
+        printf("Zigbee watchdog rejoin request failed: 0x%02x\r\n", status);
+    }
+#else
+    (void)status;
+#endif
+}
+
+static void nwkWatchdogRecordFailure(bool rejoinWillBeRequested)
 {
     if (zb_isDeviceFactoryNew()) {
         return;
@@ -124,17 +130,8 @@ static void nwkWatchdogRecordFailure(void)
             nwkWatchdogFailures, NWK_WATCHDOG_RESET_FAILURES);
 #endif
 
-    if (nwkWatchdogFailures >= NWK_WATCHDOG_REJOIN_FAILURES &&
-            !nwkWatchdogRejoinRequested) {
-        nwkWatchdogRejoinRequested = true;
-        u8 status = zb_rejoinReq(zb_apsChannelMaskGet(), g_bdbAttrs.scanDuration);
-#if UART_PRINTF_MODE
-        if (status != ZDO_SUCCESS) {
-            printf("Zigbee watchdog rejoin request failed: 0x%02x\r\n", status);
-        }
-#else
-        (void)status;
-#endif
+    if (nwkWatchdogFailures >= NWK_WATCHDOG_REJOIN_FAILURES && !rejoinWillBeRequested) {
+        nwkWatchdogRequestRejoin(false);
     }
 
     if (nwkWatchdogFailures >= NWK_WATCHDOG_RESET_FAILURES) {
@@ -145,72 +142,27 @@ static void nwkWatchdogRecordFailure(void)
     }
 }
 
-static s32 nwkWatchdogTimeoutCb(void *arg)
-{
-    nwkWatchdogTimeoutEvt = NULL;
-    if (nwkWatchdogProbePending) {
-        nwkWatchdogProbePending = false;
-        nwkWatchdogRecordFailure();
-    }
-
-    return -1;
-}
-
-static void nwkWatchdogResponseCb(void *arg)
-{
-    zdo_zdpDataInd_t *response = (zdo_zdpDataInd_t *)arg;
-
-    if (!nwkWatchdogProbePending || response->seq_num != nwkWatchdogSeqNum) {
-        return;
-    }
-
-    nwkWatchdogProbePending = false;
-    if (nwkWatchdogTimeoutEvt) {
-        TL_ZB_TIMER_CANCEL(&nwkWatchdogTimeoutEvt);
-    }
-
-    if (response->src_addr == 0x0000 && response->status == ZDO_SUCCESS) {
-        nwkWatchdogMarkHealthy();
-    } else {
-        nwkWatchdogRecordFailure();
-    }
-}
-
-static s32 nwkWatchdogProbeCb(void *arg)
+static s32 nwkWatchdogPollCb(void *arg)
 {
     if (zb_isDeviceFactoryNew()) {
-        nwkWatchdogProbeEvt = NULL;
+        nwkWatchdogPollEvt = NULL;
         return -1;
     }
 
-    if (nwkWatchdogProbePending) {
-        return NWK_WATCHDOG_PROBE_INTERVAL_MS;
-    }
-
     if (!zb_isDeviceJoinedNwk()) {
-        nwkWatchdogRecordFailure();
-        return NWK_WATCHDOG_PROBE_INTERVAL_MS;
+        nwkWatchdogRecordFailure(false);
+    } else {
+        /* This requests a parent poll; BDB callbacks report asynchronous link loss. */
+        u8 status = zb_endDeviceSyncReq();
+#if UART_PRINTF_MODE
+        printf("Zigbee PollRequest status: 0x%02x\r\n", status);
+#endif
+        if (status != ZDO_SUCCESS) {
+            nwkWatchdogRecordFailure(false);
+        }
     }
 
-    zdo_node_descriptor_req_t request = {0};
-    u8 seqNum = 0;
-    request.nwk_addr_interest = 0x0000;
-
-    if (zb_zdoNodeDescReq(0x0000, &request, &seqNum, nwkWatchdogResponseCb) != ZDO_SUCCESS) {
-        nwkWatchdogRecordFailure();
-        return NWK_WATCHDOG_PROBE_INTERVAL_MS;
-    }
-
-    nwkWatchdogSeqNum = seqNum;
-    nwkWatchdogProbePending = true;
-    nwkWatchdogTimeoutEvt = TL_ZB_TIMER_SCHEDULE(
-            nwkWatchdogTimeoutCb, NULL, NWK_WATCHDOG_PROBE_TIMEOUT_MS);
-    if (!nwkWatchdogTimeoutEvt) {
-        nwkWatchdogProbePending = false;
-        nwkWatchdogRecordFailure();
-    }
-
-    return NWK_WATCHDOG_PROBE_INTERVAL_MS;
+    return NWK_WATCHDOG_POLL_INTERVAL_MS;
 }
 
 /**********************************************************************
@@ -376,10 +328,12 @@ void zb_bdbCommissioningCb(uint8_t status, void *arg)
     case BDB_COMMISSION_STA_NOT_PERMITTED:
         break;
     case BDB_COMMISSION_STA_PARENT_LOST: // BAG
-    	zb_rejoinReq(zb_apsChannelMaskGet(), g_bdbAttrs.scanDuration);
-	break;
+        nwkWatchdogRecordFailure(true);
+        nwkWatchdogRequestRejoin(true);
+        break;
     case BDB_COMMISSION_STA_REJOIN_FAILURE:
-        zb_rejoinReq(zb_apsChannelMaskGet(), g_bdbAttrs.scanDuration);
+        nwkWatchdogRecordFailure(true);
+        nwkWatchdogRequestRejoin(true);
 	if ( ((relay_settings.status_onoff[0] == RELAY_OFF && relay_settings.startUpOnOff[0] == ZCL_START_UP_ONOFF_SET_ONOFF_TO_OFF)
 		|| (relay_settings.status_onoff[0] == RELAY_ON && relay_settings.startUpOnOff[0] == ZCL_START_UP_ONOFF_SET_ONOFF_TO_ON)
 		|| ( relay_settings.status_onoff[0] == ZCL_START_UP_ONOFF_SET_ONOFF_TO_PREVIOUS)
