@@ -26,11 +26,16 @@
  * INCLUDES
  */
 #include "app_main.h"
+#include "zb_api.h"
 
 /**********************************************************************
  * LOCAL CONSTANTS
  */
 #define DEBUG_HEART     0
+#define NWK_WATCHDOG_PROBE_INTERVAL_MS    (60 * 1000)
+#define NWK_WATCHDOG_PROBE_TIMEOUT_MS     (10 * 1000)
+#define NWK_WATCHDOG_REJOIN_FAILURES      3
+#define NWK_WATCHDOG_RESET_FAILURES      6
 
 /**********************************************************************
  * TYPEDEFS
@@ -69,6 +74,144 @@ u32 heartInterval = 0;
 ev_timer_event_t *heartTimerEvt = NULL;
 #endif
 ev_timer_event_t *steerTimerEvt = NULL;
+static ev_timer_event_t *nwkWatchdogProbeEvt = NULL;
+static ev_timer_event_t *nwkWatchdogTimeoutEvt = NULL;
+static u8 nwkWatchdogFailures = 0;
+static u8 nwkWatchdogSeqNum = 0;
+static bool nwkWatchdogProbePending = false;
+static bool nwkWatchdogRejoinRequested = false;
+
+static s32 nwkWatchdogProbeCb(void *arg);
+static s32 nwkWatchdogTimeoutCb(void *arg);
+static void nwkWatchdogResponseCb(void *arg);
+
+static void nwkWatchdogStart(void)
+{
+    if (!nwkWatchdogProbeEvt) {
+        nwkWatchdogProbeEvt = TL_ZB_TIMER_SCHEDULE(
+                nwkWatchdogProbeCb, NULL, NWK_WATCHDOG_PROBE_INTERVAL_MS);
+#if UART_PRINTF_MODE
+        if (!nwkWatchdogProbeEvt) {
+            printf("Zigbee watchdog timer could not be scheduled\r\n");
+        }
+#endif
+    }
+}
+
+static void nwkWatchdogMarkHealthy(void)
+{
+    nwkWatchdogFailures = 0;
+    nwkWatchdogRejoinRequested = false;
+    nwkWatchdogProbePending = false;
+
+    if (nwkWatchdogTimeoutEvt) {
+        TL_ZB_TIMER_CANCEL(&nwkWatchdogTimeoutEvt);
+    }
+}
+
+static void nwkWatchdogRecordFailure(void)
+{
+    if (zb_isDeviceFactoryNew()) {
+        return;
+    }
+
+    if (nwkWatchdogFailures < NWK_WATCHDOG_RESET_FAILURES) {
+        nwkWatchdogFailures++;
+    }
+
+#if UART_PRINTF_MODE
+    printf("Zigbee watchdog failure %u/%u\r\n",
+            nwkWatchdogFailures, NWK_WATCHDOG_RESET_FAILURES);
+#endif
+
+    if (nwkWatchdogFailures >= NWK_WATCHDOG_REJOIN_FAILURES &&
+            !nwkWatchdogRejoinRequested) {
+        nwkWatchdogRejoinRequested = true;
+        u8 status = zb_rejoinReq(zb_apsChannelMaskGet(), g_bdbAttrs.scanDuration);
+#if UART_PRINTF_MODE
+        if (status != ZDO_SUCCESS) {
+            printf("Zigbee watchdog rejoin request failed: 0x%02x\r\n", status);
+        }
+#else
+        (void)status;
+#endif
+    }
+
+    if (nwkWatchdogFailures >= NWK_WATCHDOG_RESET_FAILURES) {
+#if UART_PRINTF_MODE
+        printf("Zigbee watchdog restarting device\r\n");
+#endif
+        SYSTEM_RESET();
+    }
+}
+
+static s32 nwkWatchdogTimeoutCb(void *arg)
+{
+    nwkWatchdogTimeoutEvt = NULL;
+    if (nwkWatchdogProbePending) {
+        nwkWatchdogProbePending = false;
+        nwkWatchdogRecordFailure();
+    }
+
+    return -1;
+}
+
+static void nwkWatchdogResponseCb(void *arg)
+{
+    zdo_zdpDataInd_t *response = (zdo_zdpDataInd_t *)arg;
+
+    if (!nwkWatchdogProbePending || response->seq_num != nwkWatchdogSeqNum) {
+        return;
+    }
+
+    nwkWatchdogProbePending = false;
+    if (nwkWatchdogTimeoutEvt) {
+        TL_ZB_TIMER_CANCEL(&nwkWatchdogTimeoutEvt);
+    }
+
+    if (response->src_addr == 0x0000 && response->status == ZDO_SUCCESS) {
+        nwkWatchdogMarkHealthy();
+    } else {
+        nwkWatchdogRecordFailure();
+    }
+}
+
+static s32 nwkWatchdogProbeCb(void *arg)
+{
+    if (zb_isDeviceFactoryNew()) {
+        nwkWatchdogProbeEvt = NULL;
+        return -1;
+    }
+
+    if (nwkWatchdogProbePending) {
+        return NWK_WATCHDOG_PROBE_INTERVAL_MS;
+    }
+
+    if (!zb_isDeviceJoinedNwk()) {
+        nwkWatchdogRecordFailure();
+        return NWK_WATCHDOG_PROBE_INTERVAL_MS;
+    }
+
+    zdo_node_descriptor_req_t request = {0};
+    u8 seqNum = 0;
+    request.nwk_addr_interest = 0x0000;
+
+    if (zb_zdoNodeDescReq(0x0000, &request, &seqNum, nwkWatchdogResponseCb) != ZDO_SUCCESS) {
+        nwkWatchdogRecordFailure();
+        return NWK_WATCHDOG_PROBE_INTERVAL_MS;
+    }
+
+    nwkWatchdogSeqNum = seqNum;
+    nwkWatchdogProbePending = true;
+    nwkWatchdogTimeoutEvt = TL_ZB_TIMER_SCHEDULE(
+            nwkWatchdogTimeoutCb, NULL, NWK_WATCHDOG_PROBE_TIMEOUT_MS);
+    if (!nwkWatchdogTimeoutEvt) {
+        nwkWatchdogProbePending = false;
+        nwkWatchdogRecordFailure();
+    }
+
+    return NWK_WATCHDOG_PROBE_INTERVAL_MS;
+}
 
 /**********************************************************************
  * FUNCTIONS
@@ -127,6 +270,7 @@ void zb_bdbInitCb(uint8_t status, uint8_t joinedNetwork)
             heartInterval = 1000;
 
             g_appCtx.net_steer_start = false;
+            nwkWatchdogStart();
             light_blink_stop();
             light_blink_start(1, 2000, 200);
 
@@ -180,6 +324,8 @@ void zb_bdbCommissioningCb(uint8_t status, void *arg)
         heartInterval = 1000;
 
         g_appCtx.net_steer_start = false;
+        nwkWatchdogMarkHealthy();
+        nwkWatchdogStart();
 
         light_blink_stop();
         light_blink_start(1, 2000, 200);
