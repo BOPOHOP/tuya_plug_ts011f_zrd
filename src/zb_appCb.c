@@ -135,6 +135,7 @@ static void nwkWatchdogRecordFailure(bool rejoinWillBeRequested)
     }
 
     if (nwkWatchdogFailures >= NWK_WATCHDOG_RESET_FAILURES) {
+        nwkWatchdogFailures = 0;
 #if UART_PRINTF_MODE
         printf("Zigbee watchdog restarting device\r\n");
 #endif
@@ -242,6 +243,7 @@ void zb_bdbInitCb(uint8_t status, uint8_t joinedNetwork)
                 TL_ZB_TIMER_CANCEL(&steerTimerEvt);
             }
             steerTimerEvt = TL_ZB_TIMER_SCHEDULE(app_bdbNetworkSteerStart, NULL, jitter + 1500); // BAG, min 1.5sec
+            nwkWatchdogStart();	// BAG
 #endif
         }
     } else {
